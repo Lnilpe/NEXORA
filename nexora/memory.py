@@ -42,7 +42,7 @@ class MemoryStore:
 
     def add_message(self, conversation_id, role, content):
         """Save a message and update its conversation timestamp."""
-        if role not in self.VALID_ROLES:
+        if not isinstance(role, str) or role not in self.VALID_ROLES:
             raise ValueError("Недопустимая роль сообщения.")
 
         if not isinstance(content, str) or not content.strip():
