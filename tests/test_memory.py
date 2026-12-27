@@ -1,0 +1,122 @@
+
+"""Tests for NEXORA conversation memory."""
+
+import tempfile
+import unittest
+from pathlib import Path
+
+from nexora.database import Database
+from nexora.memory import MemoryStore
+
+
+class MemoryStoreTests(unittest.TestCase):
+
+    def setUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory()
+        db_path = Path(self.temp_dir.name) / "memory_test.db"
+        self.memory = MemoryStore(Database(db_path))
+
+    def tearDown(self):
+        self.temp_dir.cleanup()
+
+    def test_create_conversation(self):
+        conversation = self.memory.create_conversation()
+
+        self.assertTrue(conversation["id"])
+        self.assertEqual(conversation["title"], "Новый разговор")
+        self.assertEqual(conversation["archived"], 0)
+
+    def test_save_and_load_messages(self):
+        conversation = self.memory.create_conversation()
+
+        self.memory.add_message(
+            conversation["id"], "user", "Привет!"
+        )
+        self.memory.add_message(
+            conversation["id"], "assistant", "Здравствуй!"
+        )
+
+        messages = self.memory.get_messages(conversation["id"])
+
+        self.assertEqual(len(messages), 2)
+        self.assertEqual(messages[0]["role"], "user")
+        self.assertEqual(messages[1]["role"], "assistant")
+
+    def test_conversations_are_isolated(self):
+        first = self.memory.create_conversation()
+        second = self.memory.create_conversation()
+
+        self.memory.add_message(first["id"], "user", "Первый разговор")
+        self.memory.add_message(second["id"], "user", "Второй разговор")
+
+        first_messages = self.memory.get_messages(first["id"])
+        second_messages = self.memory.get_messages(second["id"])
+
+        self.assertEqual(len(first_messages), 1)
+        self.assertEqual(len(second_messages), 1)
+        self.assertEqual(first_messages[0]["content"], "Первый разговор")
+        self.assertEqual(second_messages[0]["content"], "Второй разговор")
+
+    def test_first_user_message_sets_title(self):
+        conversation = self.memory.create_conversation()
+
+        self.memory.add_message(
+            conversation["id"], "user", "Как дела, NEXORA?"
+        )
+
+        updated = self.memory.get_conversation(conversation["id"])
+        self.assertEqual(updated["title"], "Как дела, NEXORA?")
+
+    def test_message_limit(self):
+        conversation = self.memory.create_conversation()
+
+        for number in range(5):
+            self.memory.add_message(
+                conversation["id"], "user", f"Сообщение {number}"
+            )
+
+        messages = self.memory.get_messages(conversation["id"], limit=2)
+
+        self.assertEqual(len(messages), 2)
+        self.assertEqual(messages[0]["content"], "Сообщение 3")
+        self.assertEqual(messages[1]["content"], "Сообщение 4")
+
+    def test_invalid_role_is_rejected(self):
+        conversation = self.memory.create_conversation()
+
+        with self.assertRaises(ValueError):
+            self.memory.add_message(
+                conversation["id"], "invalid", "Тест"
+            )
+
+    def test_empty_message_is_rejected(self):
+        conversation = self.memory.create_conversation()
+
+        with self.assertRaises(ValueError):
+            self.memory.add_message(
+                conversation["id"], "user", "   "
+            )
+
+    def test_conversation_can_be_renamed_and_archived(self):
+        conversation = self.memory.create_conversation()
+
+        renamed = self.memory.rename_conversation(
+            conversation["id"], "Мой разговор"
+        )
+        self.assertEqual(renamed["title"], "Мой разговор")
+
+        archived = self.memory.archive_conversation(conversation["id"])
+        self.assertEqual(archived["archived"], 1)
+
+        self.assertEqual(self.memory.list_conversations(), [])
+        self.assertEqual(
+            len(self.memory.list_conversations(include_archived=True)), 1
+        )
+
+    def test_missing_conversation_is_rejected(self):
+        with self.assertRaises(ValueError):
+            self.memory.get_messages("missing-conversation")
+
+
+if __name__ == "__main__":
+    unittest.main()
