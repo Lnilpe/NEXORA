@@ -1,0 +1,110 @@
+"""HTTP interface and API routes."""
+import hmac
+
+from flask import Flask, jsonify, render_template_string, request
+
+from nexora.assistant import AssistantError, ask_ollama
+from nexora.system_tools import get_system_status, launch_calculator
+
+PAGE = """<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>NEXORA</title>
+<style>
+:root{color-scheme:dark}*{box-sizing:border-box}
+body{background:#101323;color:#eef;font:16px system-ui;max-width:760px;margin:40px auto;padding:20px}
+h1{letter-spacing:8px;color:#a6a0ff}input,button,textarea{background:#20253c;color:white;border:1px solid #555b80;border-radius:12px;padding:14px;margin:5px 0}
+input,textarea{width:100%}textarea{min-height:110px;resize:vertical}
+button{cursor:pointer}button:hover{border-color:#a6a0ff}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#181c30;padding:20px;border-radius:16px;min-height:90px}
+small{color:#aab} .actions{display:flex;flex-wrap:wrap;gap:8px}
+</style>
+</head>
+<body>
+<h1>NEXORA</h1><p>Personal AI · 0.2</p>
+<input id="token" type="password" autocomplete="current-password" placeholder="Код доступа">
+<textarea id="msg" maxlength="8000" placeholder="Напиши сообщение"></textarea>
+<div class="actions">
+<button onclick="go('chat')">Отправить</button>
+<button onclick="go('status')">Состояние ПК</button>
+<button onclick="if(confirm('Открыть калькулятор на ПК?'))go('calculator')">Калькулятор</button>
+</div>
+<pre id="out" aria-live="polite">Готова к подключению.</pre>
+<small>Локальный режим · сервер доступен только на этом компьютере</small>
+<script>
+async function go(action){
+ const out=document.getElementById('out');
+ out.textContent='Ожидание…';
+ try{
+  const response=await fetch('/api',{method:'POST',
+   headers:{'Content-Type':'application/json','Authorization':'Bearer '+document.getElementById('token').value},
+   body:JSON.stringify({action,message:document.getElementById('msg').value})});
+  const data=await response.json();
+  out.textContent=data.reply||data.error||'Неизвестный ответ сервера';
+ }catch(error){out.textContent='Ошибка подключения к NEXORA';}
+}
+</script>
+</body></html>"""
+
+
+def create_app(settings, access_token, logger):
+    app = Flask(__name__)
+    app.config["MAX_CONTENT_LENGTH"] = 16 * 1024
+
+    @app.get("/")
+    def index():
+        return render_template_string(PAGE)
+
+    @app.get("/healthz")
+    def health():
+        return jsonify(status="ok", version="0.2.0")
+
+    @app.post("/api")
+    def api():
+        supplied = request.headers.get("Authorization", "")
+        expected = "Bearer " + access_token
+        if not hmac.compare_digest(supplied, expected):
+            return jsonify(error="Неверный код доступа"), 401
+
+        data = request.get_json(silent=True)
+        if not isinstance(data, dict):
+            return jsonify(error="Ожидается JSON-объект."), 400
+
+        action = data.get("action")
+        if action == "status":
+            try:
+                return jsonify(reply=get_system_status())
+            except Exception:
+                logger.exception("Could not read system status")
+                return jsonify(error="Не удалось получить состояние компьютера."), 500
+
+        if action == "calculator":
+            try:
+                return jsonify(reply=launch_calculator())
+            except RuntimeError as exc:
+                return jsonify(error=str(exc)), 400
+            except OSError:
+                logger.exception("Could not launch calculator")
+                return jsonify(error="Не удалось запустить калькулятор."), 500
+
+        if action == "chat":
+            message = data.get("message", "")
+            if not isinstance(message, str) or not message.strip():
+                return jsonify(error="Напишите сообщение."), 400
+            if len(message) > settings["max_message_chars"]:
+                return jsonify(error="Сообщение слишком длинное."), 413
+            try:
+                return jsonify(reply=ask_ollama(message.strip(), settings))
+            except AssistantError as exc:
+                logger.warning("Assistant request failed: %s", exc)
+                return jsonify(error=str(exc)), 503
+
+        return jsonify(error="Неизвестная команда."), 400
+
+    @app.errorhandler(413)
+    def too_large(_error):
+        return jsonify(error="Запрос слишком большой."), 413
+
+    return app
