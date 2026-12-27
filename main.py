@@ -1,4 +1,6 @@
 """NEXORA application entry point."""
+import os
+
 from nexora.config import load_settings
 from nexora.logging_setup import configure_logging
 from nexora.security import load_access_token
@@ -10,7 +12,9 @@ def main() -> None:
     logger = configure_logging(settings["log_file"])
     token, created = load_access_token(settings["token_file"])
 
-    if created:
+    if os.getenv("NEXORA_ACCESS_TOKEN"):
+        print("\nИспользуется код доступа из переменной окружения NEXORA_ACCESS_TOKEN.")
+    elif created:
         print("\nПервый запуск NEXORA.")
         print("Сохраните код доступа — он больше не будет генерироваться заново:")
         print(token)
