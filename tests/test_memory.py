@@ -138,6 +138,36 @@ class MemoryStoreTests(unittest.TestCase):
         self.assertEqual(updated["category"], "profile")
         self.assertEqual(len(self.memory.list_memories()), 1)
 
+    def test_memory_update_keeps_previous_version_in_history(self):
+        saved = self.memory.save_memory("Изучаю Python", "profile")
+        self.memory.update_memory(saved["id"], "Изучаю Flask")
+        revisions = self.memory.list_memory_revisions(saved["id"])
+        self.assertEqual(len(revisions), 1)
+        self.assertEqual(revisions[0]["content"], "Изучаю Python")
+        self.assertEqual(revisions[0]["category"], "profile")
+
+    def test_memory_revision_can_be_restored_and_current_version_is_preserved(self):
+        saved = self.memory.save_memory("Старый факт", "profile")
+        self.memory.update_memory(saved["id"], "Новый факт")
+        revision = self.memory.list_memory_revisions(saved["id"])[0]
+        restored = self.memory.restore_memory_revision(saved["id"], revision["id"])
+        self.assertEqual(restored["content"], "Старый факт")
+        self.assertEqual(restored["category"], "profile")
+        history = self.memory.list_memory_revisions(saved["id"])
+        self.assertEqual(len(history), 2)
+        self.assertEqual(history[0]["content"], "Новый факт")
+        self.assertEqual(history[1]["content"], "Старый факт")
+
+    def test_memory_revision_rejects_wrong_memory_and_deleted_memory(self):
+        first = self.memory.save_memory("Первый факт")
+        second = self.memory.save_memory("Второй факт")
+        self.memory.update_memory(first["id"], "Изменённый факт")
+        revision = self.memory.list_memory_revisions(first["id"])[0]
+        self.assertIs(self.memory.restore_memory_revision(second["id"], revision["id"]), False)
+        self.assertTrue(self.memory.delete_memory(first["id"]))
+        self.assertIsNone(self.memory.list_memory_revisions(first["id"]))
+        self.assertEqual(self.memory.list_memory_revisions(second["id"]), [])
+
     def test_update_memory_rejects_missing_id_and_invalid_content(self):
         self.assertIsNone(self.memory.update_memory("missing", "Новый факт"))
         saved = self.memory.save_memory("Старый факт")
