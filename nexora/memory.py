@@ -203,8 +203,6 @@ class MemoryStore:
         if not isinstance(category, str) or not category.strip() or len(category.strip()) > 40:
             raise ValueError("Некорректная категория воспоминания.")
 
-        from uuid import uuid4
-
         now = utc_now()
         memory_id = str(uuid4())
         with self.database.connection() as conn:
