@@ -4,6 +4,8 @@ import hmac
 from flask import Flask, jsonify, render_template_string, request
 
 from nexora.assistant import AssistantError, ask_ollama
+from nexora.database import Database
+from nexora.memory import MemoryStore
 from nexora.system_tools import get_system_status, launch_calculator
 
 PAGE = """<!doctype html>
@@ -34,16 +36,42 @@ small{color:#aab} .actions{display:flex;flex-wrap:wrap;gap:8px}
 <pre id="out" aria-live="polite">Готова к подключению.</pre>
 <small>Локальный режим · сервер доступен только на этом компьютере</small>
 <script>
+let conversationId = localStorage.getItem('nexoraConversationId');
+
 async function go(action){
  const out=document.getElementById('out');
  out.textContent='Ожидание…';
+
  try{
+  const payload = {
+   action,
+   message:document.getElementById('msg').value
+  };
+
+  if(action === 'chat' && conversationId){
+   payload.conversation_id = conversationId;
+  }
+
   const response=await fetch('/api',{method:'POST',
-   headers:{'Content-Type':'application/json','Authorization':'Bearer '+document.getElementById('token').value},
-   body:JSON.stringify({action,message:document.getElementById('msg').value})});
+   headers:{
+    'Content-Type':'application/json',
+    'Authorization':'Bearer '+document.getElementById('token').value
+   },
+   body:JSON.stringify(payload)
+  });
+
   const data=await response.json();
+
+  if(action === 'chat' && data.conversation_id){
+   conversationId = data.conversation_id;
+   localStorage.setItem('nexoraConversationId', conversationId);
+  }
+
   out.textContent=data.reply||data.error||'Неизвестный ответ сервера';
- }catch(error){out.textContent='Ошибка подключения к NEXORA';}
+
+ }catch(error){
+  out.textContent='Ошибка подключения к NEXORA';
+ }
 }
 </script>
 </body></html>"""
@@ -52,6 +80,9 @@ async function go(action){
 def create_app(settings, access_token, logger):
     app = Flask(__name__)
     app.config["MAX_CONTENT_LENGTH"] = 16 * 1024
+
+    database = Database(settings["database_file"])
+    memory = MemoryStore(database)
 
     @app.get("/")
     def index():
@@ -91,15 +122,79 @@ def create_app(settings, access_token, logger):
 
         if action == "chat":
             message = data.get("message", "")
+
             if not isinstance(message, str) or not message.strip():
                 return jsonify(error="Напишите сообщение."), 400
+
+            message = message.strip()
+
             if len(message) > settings["max_message_chars"]:
                 return jsonify(error="Сообщение слишком длинное."), 413
+
+            conversation_id = data.get("conversation_id")
+
             try:
-                return jsonify(reply=ask_ollama(message.strip(), settings))
+                # Create a new conversation if no ID was provided.
+                if conversation_id is None:
+                    conversation = memory.create_conversation()
+                    conversation_id = conversation["id"]
+
+                elif not isinstance(conversation_id, str) or not conversation_id.strip():
+                    return jsonify(error="Некорректный ID разговора."), 400
+
+                else:
+                    conversation = memory.get_conversation(conversation_id)
+
+                    if conversation is None:
+                        return jsonify(error="Разговор не найден."), 404
+
+                    if conversation["archived"]:
+                        return jsonify(error="Этот разговор архивирован."), 400
+
+                # Save the user's message.
+                memory.add_message(
+                    conversation_id,
+                    "user",
+                    message,
+                )
+
+                # Load the latest conversation history.
+                history = memory.get_messages(
+                    conversation_id,
+                    limit=20,
+                )
+
+                # Never pass database system messages to the model.
+                messages = [
+                    {
+                        "role": item["role"],
+                        "content": item["content"],
+                    }
+                    for item in history
+                    if item["role"] in {"user", "assistant"}
+                ]
+
+                # Generate the answer using conversation history.
+                reply = ask_ollama(messages, settings)
+
+                # Save the assistant's answer.
+                memory.add_message(
+                    conversation_id,
+                    "assistant",
+                    reply,
+                )
+
+                return jsonify(
+                    reply=reply,
+                    conversation_id=conversation_id,
+                )
+
             except AssistantError as exc:
                 logger.warning("Assistant request failed: %s", exc)
                 return jsonify(error=str(exc)), 503
+
+            except ValueError as exc:
+                return jsonify(error=str(exc)), 400
 
         return jsonify(error="Неизвестная команда."), 400
 

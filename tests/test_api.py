@@ -1,15 +1,36 @@
 import logging
 import unittest
+import tempfile
+from pathlib import Path
+from unittest.mock import patch
 
 from nexora.web import create_app
 
 
 class ApiTests(unittest.TestCase):
     def setUp(self):
-        settings = {"max_message_chars": 8000}
-        self.app = create_app(settings, "test-token-that-is-long-enough-123", logging.getLogger("test"))
+        self.temp_dir = tempfile.TemporaryDirectory()
+        database_file = Path(self.temp_dir.name) / "test.db"
+        self.database_file = database_file
+
+        settings = {
+        "max_message_chars": 8000,
+        "database_file": str(database_file),
+        }
+
+        self.app = create_app(
+        settings,
+        "test-token-that-is-long-enough-123",
+        logging.getLogger("test"),
+        )
+
         self.client = self.app.test_client()
-        self.headers = {"Authorization": "Bearer test-token-that-is-long-enough-123"}
+        self.headers = {
+        "Authorization": "Bearer test-token-that-is-long-enough-123"
+        }
+
+    def tearDown(self):
+        self.temp_dir.cleanup()
 
     def test_health_endpoint(self):
         response = self.client.get("/healthz")
@@ -30,6 +51,77 @@ class ApiTests(unittest.TestCase):
         response = self.client.post("/api", json={"action": "chat", "message": " "},
                                     headers=self.headers)
         self.assertEqual(response.status_code, 400)
+
+    @patch("nexora.web.ask_ollama", return_value="Привет! Я NEXORA.")
+    def test_chat_creates_and_saves_conversation(self, mock_ollama):
+        response = self.client.post(
+            "/api",
+            json={"action": "chat", "message": "Привет"},
+            headers=self.headers,
+        )
+
+        self.assertEqual(response.status_code, 200)
+
+        data = response.get_json()
+        self.assertIn("conversation_id", data)
+
+        from nexora.database import Database
+        from nexora.memory import MemoryStore
+
+        memory = MemoryStore(Database(self.database_file))
+        messages = memory.get_messages(data["conversation_id"])
+
+        self.assertEqual(len(messages), 2)
+        self.assertEqual(messages[0]["content"], "Привет")
+        self.assertEqual(messages[1]["content"], "Привет! Я NEXORA.")
+
+    @patch("nexora.web.ask_ollama", side_effect=["Первый ответ", "Второй ответ"])
+    def test_chat_continues_existing_conversation(self, mock_ollama):
+        first = self.client.post(
+            "/api",
+            json={"action": "chat", "message": "Первое сообщение"},
+            headers=self.headers,
+        )
+
+        conversation_id = first.get_json()["conversation_id"]
+
+        second = self.client.post(
+            "/api",
+            json={
+                "action": "chat",
+                "message": "Продолжим",
+                "conversation_id": conversation_id,
+            },
+            headers=self.headers,
+        )
+
+        self.assertEqual(second.status_code, 200)
+        self.assertEqual(
+            second.get_json()["conversation_id"],
+            conversation_id,
+        )
+
+        second_history = mock_ollama.call_args_list[1].args[0]
+
+        self.assertEqual(len(second_history), 3)
+        self.assertEqual(second_history[0]["content"], "Первое сообщение")
+        self.assertEqual(second_history[1]["content"], "Первый ответ")
+        self.assertEqual(second_history[2]["content"], "Продолжим")
+
+    @patch("nexora.web.ask_ollama", return_value="Ответ")
+    def test_chat_rejects_unknown_conversation(self, mock_ollama):
+        response = self.client.post(
+            "/api",
+            json={
+                "action": "chat",
+                "message": "Привет",
+                "conversation_id": "unknown-id",
+            },
+            headers=self.headers,
+        )
+
+        self.assertEqual(response.status_code, 404)
+        mock_ollama.assert_not_called()
 
 
 if __name__ == "__main__":

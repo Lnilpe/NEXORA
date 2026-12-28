@@ -14,6 +14,7 @@ DEFAULT_SETTINGS = {
     "ollama_timeout": 120,
     "log_file": str(DATA_DIR / "nexora.log"),
     "token_file": str(DATA_DIR / "access_token.txt"),
+    "database_file": str(DATA_DIR / "nexora.db"),
     "max_message_chars": 8000,
 }
 
@@ -54,4 +55,6 @@ def load_settings():
 
     settings["token_file"] = str(settings["token_file"])
     settings["log_file"] = str(settings["log_file"])
+    settings["database_file"] = str(settings["database_file"])
+
     return settings
