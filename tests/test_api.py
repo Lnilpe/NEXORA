@@ -123,6 +123,39 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(response.status_code, 404)
         mock_ollama.assert_not_called()
 
+    @patch("nexora.web.ask_ollama")
+    def test_recall_reads_saved_messages_without_model(self, mock_ollama):
+        from nexora.database import Database
+        from nexora.memory import MemoryStore
+
+        memory = MemoryStore(Database(self.database_file))
+        conversation_id = memory.create_conversation()["id"]
+        other_id = memory.create_conversation()["id"]
+        memory.add_message(conversation_id, "user", "Изучаю SQLite")
+        memory.add_message(other_id, "user", "SQLite другой разговор")
+        memory.add_message(conversation_id, "system", "SQLite инструкция")
+        response = self.client.post(
+            "/api",
+            json={"action": "recall", "message": "sqlite",
+                  "conversation_id": conversation_id},
+            headers=self.headers,
+        )
+        self.assertEqual(response.status_code, 200)
+        matches = response.get_json()["matches"]
+        self.assertEqual(len(matches), 1)
+        self.assertEqual(matches[0]["content"], "Изучаю SQLite")
+        self.assertEqual(len(memory.get_messages(conversation_id)), 2)
+        mock_ollama.assert_not_called()
+
+    def test_recall_requires_existing_conversation(self):
+        response = self.client.post(
+            "/api",
+            json={"action": "recall", "message": "SQLite",
+                  "conversation_id": "missing"},
+            headers=self.headers,
+        )
+        self.assertEqual(response.status_code, 404)
+
 
 if __name__ == "__main__":
     unittest.main()
