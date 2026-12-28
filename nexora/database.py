@@ -73,6 +73,20 @@ class Database:
                     updated_at TEXT NOT NULL
                 );
 
+                CREATE TABLE IF NOT EXISTS memory_revisions (
+                    id TEXT PRIMARY KEY,
+                    memory_id TEXT NOT NULL,
+                    content TEXT NOT NULL,
+                    category TEXT NOT NULL,
+                    changed_at TEXT NOT NULL,
+                    FOREIGN KEY (memory_id)
+                        REFERENCES memories(id)
+                        ON DELETE CASCADE
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_memory_revisions_memory
+                ON memory_revisions(memory_id, changed_at);
+
                 CREATE INDEX IF NOT EXISTS idx_messages_conversation
                 ON messages(conversation_id, created_at);
 
