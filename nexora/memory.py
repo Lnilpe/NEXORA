@@ -231,7 +231,7 @@ class MemoryStore:
 
 
     def update_memory(self, memory_id, content, category=None):
-        """Update an existing long-term memory without creating a duplicate."""
+        """Archive the previous version, then update an existing memory."""
         if not isinstance(memory_id, str) or not memory_id.strip():
             raise ValueError("Некорректный ID воспоминания.")
         if not isinstance(content, str) or not content.strip():
@@ -246,20 +246,90 @@ class MemoryStore:
             raise ValueError("Некорректная категория воспоминания.")
 
         with self.database.connection() as conn:
-            if category is None:
-                cursor = conn.execute(
-                    "UPDATE memories SET content = ?, updated_at = ? WHERE id = ?",
-                    (content.strip(), utc_now(), memory_id),
-                )
-            else:
-                cursor = conn.execute(
-                    """UPDATE memories
-                       SET content = ?, category = ?, updated_at = ?
-                       WHERE id = ?""",
-                    (content.strip(), category.strip().casefold(), utc_now(), memory_id),
-                )
-            if cursor.rowcount == 0:
+            current = conn.execute(
+                "SELECT * FROM memories WHERE id = ?", (memory_id,)
+            ).fetchone()
+            if current is None:
                 return None
+
+            now = utc_now()
+            conn.execute(
+                """INSERT INTO memory_revisions
+                   (id, memory_id, content, category, changed_at)
+                   VALUES (?, ?, ?, ?, ?)""",
+                (str(uuid4()), memory_id, current["content"],
+                 current["category"], now),
+            )
+            next_category = (
+                category.strip().casefold()
+                if category is not None else current["category"]
+            )
+            conn.execute(
+                """UPDATE memories
+                   SET content = ?, category = ?, updated_at = ?
+                   WHERE id = ?""",
+                (content.strip(), next_category, now, memory_id),
+            )
+            row = conn.execute(
+                "SELECT * FROM memories WHERE id = ?", (memory_id,)
+            ).fetchone()
+        return dict(row)
+
+    def list_memory_revisions(self, memory_id, limit=50):
+        """Return previous versions of one memory, newest first."""
+        if not isinstance(memory_id, str) or not memory_id.strip():
+            raise ValueError("Некорректный ID воспоминания.")
+        if not isinstance(limit, int) or isinstance(limit, bool) or limit < 1:
+            raise ValueError("Лимит версий должен быть положительным числом.")
+        with self.database.connection() as conn:
+            if conn.execute(
+                "SELECT 1 FROM memories WHERE id = ?", (memory_id,)
+            ).fetchone() is None:
+                return None
+            rows = conn.execute(
+                """SELECT id, memory_id, content, category, changed_at
+                   FROM memory_revisions
+                   WHERE memory_id = ?
+                   ORDER BY changed_at DESC, rowid DESC
+                   LIMIT ?""",
+                (memory_id, limit),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def restore_memory_revision(self, memory_id, revision_id):
+        """Restore a prior version while preserving the current version."""
+        if not isinstance(memory_id, str) or not memory_id.strip():
+            raise ValueError("Некорректный ID воспоминания.")
+        if not isinstance(revision_id, str) or not revision_id.strip():
+            raise ValueError("Некорректный ID версии.")
+        with self.database.connection() as conn:
+            current = conn.execute(
+                "SELECT * FROM memories WHERE id = ?", (memory_id,)
+            ).fetchone()
+            if current is None:
+                return None
+            revision = conn.execute(
+                """SELECT * FROM memory_revisions
+                   WHERE id = ? AND memory_id = ?""",
+                (revision_id, memory_id),
+            ).fetchone()
+            if revision is None:
+                return False
+
+            now = utc_now()
+            conn.execute(
+                """INSERT INTO memory_revisions
+                   (id, memory_id, content, category, changed_at)
+                   VALUES (?, ?, ?, ?, ?)""",
+                (str(uuid4()), memory_id, current["content"],
+                 current["category"], now),
+            )
+            conn.execute(
+                """UPDATE memories
+                   SET content = ?, category = ?, updated_at = ?
+                   WHERE id = ?""",
+                (revision["content"], revision["category"], now, memory_id),
+            )
             row = conn.execute(
                 "SELECT * FROM memories WHERE id = ?", (memory_id,)
             ).fetchone()
