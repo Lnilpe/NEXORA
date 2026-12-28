@@ -33,6 +33,7 @@ small{color:#aab} .actions{display:flex;flex-wrap:wrap;gap:8px}
 <button onclick="go('chat')">Отправить</button>
 <button onclick="go('recall')">Поиск по истории</button>
 <button onclick="go('memory_list')">Моя память</button>
+<button onclick="go('memory_search')">Найти похожие воспоминания</button>
 <button onclick="go('memory_update')">Изменить воспоминание</button>
 <button onclick="go('memory_delete')">Удалить воспоминание</button>
 <button onclick="go('status')">Состояние ПК</button>
@@ -52,6 +53,10 @@ async function go(action){
    action,
    message:document.getElementById('msg').value
   };
+  if(action === 'memory_search'){
+   payload.message = prompt('Какой факт или тему нужно найти в памяти?');
+   if(!payload.message){out.textContent='Поиск отменён.';return;}
+  }
   if(action === 'memory_delete' || action === 'memory_update'){
    payload.memory_id = prompt('Вставьте ID воспоминания из раздела «Моя память»');
    if(!payload.memory_id){out.textContent='Действие отменено.';return;}
@@ -80,7 +85,9 @@ async function go(action){
    localStorage.setItem('nexoraConversationId', conversationId);
   }
 
-  if(action === 'memory_list' && data.memories){
+  if(action === 'memory_search' && data.matches){
+   out.textContent = data.matches.length ? data.matches.map((item, index) => (index+1)+'. ['+item.category+'] '+item.content+'\nID: '+item.id).join('\n\n') : 'Похожих воспоминаний не найдено. Ничего не изменено.';
+  }else if(action === 'memory_list' && data.memories){
    out.textContent = data.memories.length ? data.memories.map((item, index) => (index+1)+'. ['+item.category+'] '+item.content+'\nID: '+item.id).join('\n\n') : 'Долговременная память пока пуста.';
   }else{
    out.textContent=data.reply||data.error||'Неизвестный ответ сервера';
@@ -137,6 +144,20 @@ def create_app(settings, access_token, logger):
                 logger.exception("Could not launch calculator")
                 return jsonify(error="Не удалось запустить калькулятор."), 500
 
+
+        if action == "memory_search":
+            query = data.get("message", "")
+            if not isinstance(query, str) or not query.strip():
+                return jsonify(error="Введите тему или факт для поиска."), 400
+            if len(query) > settings["max_message_chars"]:
+                return jsonify(error="Поисковый запрос слишком длинный."), 413
+            saved = memory.list_memories(limit=500)
+            candidates = [
+                {"role": "user", **item}
+                for item in saved
+            ]
+            matches = search_history(candidates, query, limit=5)
+            return jsonify(matches=matches)
 
         if action == "memory_list":
             return jsonify(memories=memory.list_memories(limit=100))
