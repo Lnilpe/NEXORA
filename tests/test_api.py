@@ -290,6 +290,57 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(response.get_json()["memory"]["content"], "Теперь изучаю C++")
         self.assertEqual(len(store.list_memories()), 1)
 
+    def test_memory_revision_history_api_returns_previous_versions(self):
+        from nexora.database import Database
+        from nexora.memory import MemoryStore
+
+        store = MemoryStore(Database(self.database_file))
+        saved = store.save_memory("Изучаю Python")
+        store.update_memory(saved["id"], "Изучаю Flask")
+        response = self.client.post(
+            "/api",
+            json={"action": "memory_revisions", "memory_id": saved["id"]},
+            headers=self.headers,
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json()["revisions"][0]["content"], "Изучаю Python")
+
+    def test_memory_restore_api_restores_selected_revision(self):
+        from nexora.database import Database
+        from nexora.memory import MemoryStore
+
+        store = MemoryStore(Database(self.database_file))
+        saved = store.save_memory("Исходный факт")
+        store.update_memory(saved["id"], "Изменённый факт")
+        revision = store.list_memory_revisions(saved["id"])[0]
+        response = self.client.post(
+            "/api",
+            json={"action": "memory_restore", "memory_id": saved["id"],
+                  "revision_id": revision["id"]},
+            headers=self.headers,
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json()["memory"]["content"], "Исходный факт")
+        self.assertEqual(len(store.list_memory_revisions(saved["id"])), 2)
+
+    def test_memory_restore_rejects_revision_from_another_memory(self):
+        from nexora.database import Database
+        from nexora.memory import MemoryStore
+
+        store = MemoryStore(Database(self.database_file))
+        first = store.save_memory("Первый факт")
+        second = store.save_memory("Второй факт")
+        store.update_memory(first["id"], "Новая версия")
+        revision = store.list_memory_revisions(first["id"])[0]
+        response = self.client.post(
+            "/api",
+            json={"action": "memory_restore", "memory_id": second["id"],
+                  "revision_id": revision["id"]},
+            headers=self.headers,
+        )
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(store.list_memories()[0]["content"], "Новая версия")
+
     def test_memory_delete_requires_existing_id(self):
         response = self.client.post(
             "/api",
