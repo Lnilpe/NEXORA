@@ -33,6 +33,7 @@ small{color:#aab} .actions{display:flex;flex-wrap:wrap;gap:8px}
 <button onclick="go('chat')">Отправить</button>
 <button onclick="go('recall')">Поиск по истории</button>
 <button onclick="go('memory_list')">Моя память</button>
+<button onclick="go('memory_delete')">Удалить воспоминание</button>
 <button onclick="go('status')">Состояние ПК</button>
 <button onclick="if(confirm('Открыть калькулятор на ПК?'))go('calculator')">Калькулятор</button>
 </div>
@@ -50,6 +51,10 @@ async function go(action){
    action,
    message:document.getElementById('msg').value
   };
+  if(action === 'memory_delete'){
+   payload.memory_id = prompt('Вставьте ID воспоминания из раздела «Моя память»');
+   if(!payload.memory_id){out.textContent='Удаление отменено.';return;}
+  }
 
   if((action === 'chat' || action === 'recall') && conversationId){
    payload.conversation_id = conversationId;
