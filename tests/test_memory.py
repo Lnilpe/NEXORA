@@ -130,6 +130,22 @@ class MemoryStoreTests(unittest.TestCase):
         self.assertFalse(self.memory.delete_memory(saved["id"]))
         self.assertEqual(self.memory.list_memories(), [])
 
+    def test_long_term_memory_can_be_updated_without_duplicate(self):
+        saved = self.memory.save_memory("Изучаю Python", "profile")
+        updated = self.memory.update_memory(saved["id"], "Теперь изучаю C++")
+        self.assertEqual(updated["id"], saved["id"])
+        self.assertEqual(updated["content"], "Теперь изучаю C++")
+        self.assertEqual(updated["category"], "profile")
+        self.assertEqual(len(self.memory.list_memories()), 1)
+
+    def test_update_memory_rejects_missing_id_and_invalid_content(self):
+        self.assertIsNone(self.memory.update_memory("missing", "Новый факт"))
+        saved = self.memory.save_memory("Старый факт")
+        with self.assertRaises(ValueError):
+            self.memory.update_memory(saved["id"], " ")
+        with self.assertRaises(ValueError):
+            self.memory.update_memory(saved["id"], "x" * 2001)
+
     def test_long_term_memory_rejects_invalid_values(self):
         with self.assertRaises(ValueError):
             self.memory.save_memory(" ")
