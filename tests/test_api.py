@@ -207,7 +207,7 @@ class ApiTests(unittest.TestCase):
         memory.save_memory("Пользователь изучает Python и пишет на Flask", "profile")
         response = self.client.post(
             "/api",
-            json={"action": "chat", "message": "Что я изучаю?"},
+            json={"action": "chat", "message": "Расскажи про Python"},
             headers=self.headers,
         )
         self.assertEqual(response.status_code, 200)
