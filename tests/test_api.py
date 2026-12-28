@@ -339,7 +339,9 @@ class ApiTests(unittest.TestCase):
             headers=self.headers,
         )
         self.assertEqual(response.status_code, 404)
-        self.assertEqual(store.list_memories()[0]["content"], "Новая версия")
+        remaining = {item["id"]: item for item in store.list_memories()}
+        self.assertEqual(remaining[first["id"]]["content"], "Новая версия")
+        self.assertEqual(remaining[second["id"]]["content"], "Второй факт")
 
     def test_memory_delete_requires_existing_id(self):
         response = self.client.post(
