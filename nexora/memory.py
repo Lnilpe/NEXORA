@@ -193,3 +193,48 @@ class MemoryStore:
                 raise ValueError("Разговор не найден.")
 
         return self.get_conversation(conversation_id)
+
+    def save_memory(self, content, category="general"):
+        """Save an explicit, user-approved long-term memory."""
+        if not isinstance(content, str) or not content.strip():
+            raise ValueError("Содержание воспоминания не может быть пустым.")
+        if len(content.strip()) > 2000:
+            raise ValueError("Воспоминание слишком длинное (максимум 2000 символов).")
+        if not isinstance(category, str) or not category.strip() or len(category.strip()) > 40:
+            raise ValueError("Некорректная категория воспоминания.")
+
+        from uuid import uuid4
+
+        now = utc_now()
+        memory_id = str(uuid4())
+        with self.database.connection() as conn:
+            conn.execute(
+                """
+                INSERT INTO memories (id, content, category, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                (memory_id, content.strip(), category.strip().casefold(), now, now),
+            )
+            row = conn.execute(
+                "SELECT * FROM memories WHERE id = ?", (memory_id,)
+            ).fetchone()
+        return dict(row)
+
+    def list_memories(self, limit=100):
+        """Return saved long-term memories, newest updated first."""
+        if not isinstance(limit, int) or isinstance(limit, bool) or limit < 1:
+            raise ValueError("Лимит воспоминаний должен быть положительным числом.")
+        with self.database.connection() as conn:
+            rows = conn.execute(
+                "SELECT * FROM memories ORDER BY updated_at DESC, rowid DESC LIMIT ?",
+                (limit,),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def delete_memory(self, memory_id):
+        """Delete one saved memory by its ID."""
+        if not isinstance(memory_id, str) or not memory_id.strip():
+            raise ValueError("Некорректный ID воспоминания.")
+        with self.database.connection() as conn:
+            cursor = conn.execute("DELETE FROM memories WHERE id = ?", (memory_id,))
+        return cursor.rowcount == 1
