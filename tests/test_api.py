@@ -215,6 +215,36 @@ class ApiTests(unittest.TestCase):
         self.assertIn("Пользователь изучает Python и пишет на Flask",
                       context[-1]["content"])
 
+    def test_memory_conflict_check_suggests_matches_without_replacing(self):
+        from nexora.database import Database
+        from nexora.memory import MemoryStore
+
+        store = MemoryStore(Database(self.database_file))
+        saved = store.save_memory("Пользователь изучает Python", "profile")
+        response = self.client.post(
+            "/api",
+            json={
+                "action": "memory_conflicts",
+                "message": "Теперь изучаю Python и Flask",
+            },
+            headers=self.headers,
+        )
+        self.assertEqual(response.status_code, 200)
+        matches = response.get_json()["matches"]
+        self.assertEqual(len(matches), 1)
+        self.assertEqual(matches[0]["id"], saved["id"])
+        self.assertIn("не доказывает", response.get_json()["note"])
+        unchanged = store.list_memories()
+        self.assertEqual(unchanged[0]["content"], "Пользователь изучает Python")
+
+    def test_memory_conflict_check_rejects_empty_fact(self):
+        response = self.client.post(
+            "/api",
+            json={"action": "memory_conflicts", "message": " "},
+            headers=self.headers,
+        )
+        self.assertEqual(response.status_code, 400)
+
     def test_memory_search_returns_related_facts_without_changing_memory(self):
         from nexora.database import Database
         from nexora.memory import MemoryStore
