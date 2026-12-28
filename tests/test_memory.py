@@ -117,6 +117,27 @@ class MemoryStoreTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.memory.get_messages("missing-conversation")
 
+    def test_long_term_memories_can_be_saved_listed_and_deleted(self):
+        saved = self.memory.save_memory("Пользователь изучает Python", "profile")
+        self.assertEqual(saved["content"], "Пользователь изучает Python")
+        self.assertEqual(saved["category"], "profile")
+
+        memories = self.memory.list_memories()
+        self.assertEqual(len(memories), 1)
+        self.assertEqual(memories[0]["id"], saved["id"])
+
+        self.assertTrue(self.memory.delete_memory(saved["id"]))
+        self.assertFalse(self.memory.delete_memory(saved["id"]))
+        self.assertEqual(self.memory.list_memories(), [])
+
+    def test_long_term_memory_rejects_invalid_values(self):
+        with self.assertRaises(ValueError):
+            self.memory.save_memory(" ")
+        with self.assertRaises(ValueError):
+            self.memory.save_memory("x" * 2001)
+        with self.assertRaises(ValueError):
+            self.memory.list_memories(True)
+
 
 if __name__ == "__main__":
     unittest.main()
