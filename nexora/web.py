@@ -69,12 +69,12 @@ async function go(action){
     out.textContent='Похожих воспоминаний не найдено. Старые записи не изменены. Если это новый факт, сохраните его командой «Запомни: ...».';
     return;
    }
-   out.textContent='Найдены похожие записи (это не доказательство противоречия):\\n'+result.matches.map((item,index)=>(index+1)+'. '+item.content+'\\nID: '+item.id).join('\\n\\n');
+   out.textContent='Найдены похожие записи (это не доказательство противоречия):\n'+result.matches.map((item,index)=>(index+1)+'. '+item.content+'\nID: '+item.id).join('\n\n');
    const selectedId=prompt('Если нужно заменить одну запись, вставьте её ID. Отмена оставит память без изменений.');
-   if(!selectedId){out.textContent+='\\n\\nИзменение отменено.';return;}
+   if(!selectedId){out.textContent+='\n\nИзменение отменено.';return;}
    const selected=result.matches.find(item=>item.id===selectedId.trim());
-   if(!selected){out.textContent+='\\n\\nID не найден среди предложенных записей. Ничего не изменено.';return;}
-   if(!confirm('Заменить запись «'+selected.content+'» на «'+newFact+'»?')){out.textContent+='\\n\\nИзменение отменено.';return;}
+   if(!selected){out.textContent+='\n\nID не найден среди предложенных записей. Ничего не изменено.';return;}
+   if(!confirm('Заменить запись «'+selected.content+'» на «'+newFact+'»?')){out.textContent+='\n\nИзменение отменено.';return;}
    const update=await fetch('/api',{method:'POST',headers,body:JSON.stringify({action:'memory_update',memory_id:selected.id,content:newFact})});
    const updated=await update.json();
    out.textContent=update.ok?'Воспоминание обновлено после вашего подтверждения.':(updated.error||'Не удалось обновить воспоминание.');
