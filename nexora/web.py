@@ -34,6 +34,7 @@ small{color:#aab} .actions{display:flex;flex-wrap:wrap;gap:8px}
 <button onclick="go('recall')">Поиск по истории</button>
 <button onclick="go('memory_list')">Моя память</button>
 <button onclick="go('memory_search')">Найти похожие воспоминания</button>
+<button onclick="go('memory_check')">Проверить новый факт перед заменой</button>
 <button onclick="go('memory_update')">Изменить воспоминание</button>
 <button onclick="go('memory_delete')">Удалить воспоминание</button>
 <button onclick="go('status')">Состояние ПК</button>
@@ -56,6 +57,28 @@ async function go(action){
   if(action === 'memory_search'){
    payload.message = prompt('Какой факт или тему нужно найти в памяти?');
    if(!payload.message){out.textContent='Поиск отменён.';return;}
+  }
+  if(action === 'memory_check'){
+   const newFact = prompt('Введите новый или изменившийся факт. Пока ничего не будет заменено.');
+   if(!newFact){out.textContent='Проверка отменена.';return;}
+   const headers={'Content-Type':'application/json','Authorization':'Bearer '+document.getElementById('token').value};
+   const check=await fetch('/api',{method:'POST',headers,body:JSON.stringify({action:'memory_conflicts',message:newFact})});
+   const result=await check.json();
+   if(!check.ok){out.textContent=result.error||'Не удалось проверить память.';return;}
+   if(!result.matches.length){
+    out.textContent='Похожих воспоминаний не найдено. Старые записи не изменены. Если это новый факт, сохраните его командой «Запомни: ...».';
+    return;
+   }
+   out.textContent='Найдены похожие записи (это не доказательство противоречия):\\n'+result.matches.map((item,index)=>(index+1)+'. '+item.content+'\\nID: '+item.id).join('\\n\\n');
+   const selectedId=prompt('Если нужно заменить одну запись, вставьте её ID. Отмена оставит память без изменений.');
+   if(!selectedId){out.textContent+='\\n\\nИзменение отменено.';return;}
+   const selected=result.matches.find(item=>item.id===selectedId.trim());
+   if(!selected){out.textContent+='\\n\\nID не найден среди предложенных записей. Ничего не изменено.';return;}
+   if(!confirm('Заменить запись «'+selected.content+'» на «'+newFact+'»?')){out.textContent+='\\n\\nИзменение отменено.';return;}
+   const update=await fetch('/api',{method:'POST',headers,body:JSON.stringify({action:'memory_update',memory_id:selected.id,content:newFact})});
+   const updated=await update.json();
+   out.textContent=update.ok?'Воспоминание обновлено после вашего подтверждения.':(updated.error||'Не удалось обновить воспоминание.');
+   return;
   }
   if(action === 'memory_delete' || action === 'memory_update'){
    payload.memory_id = prompt('Вставьте ID воспоминания из раздела «Моя память»');
@@ -144,6 +167,20 @@ def create_app(settings, access_token, logger):
                 logger.exception("Could not launch calculator")
                 return jsonify(error="Не удалось запустить калькулятор."), 500
 
+
+        if action == "memory_conflicts":
+            query = data.get("message", "")
+            if not isinstance(query, str) or not query.strip():
+                return jsonify(error="Введите новый факт для проверки."), 400
+            if len(query) > settings["max_message_chars"]:
+                return jsonify(error="Новый факт слишком длинный."), 413
+            saved = memory.list_memories(limit=500)
+            candidates = [{"role": "user", **item} for item in saved]
+            matches = search_history(candidates, query, limit=5)
+            return jsonify(
+                matches=matches,
+                note="Совпадение по словам не доказывает противоречие. Ничего не изменено.",
+            )
 
         if action == "memory_search":
             query = data.get("message", "")
