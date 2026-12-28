@@ -179,6 +179,50 @@ class ApiTests(unittest.TestCase):
         self.assertTrue(context[-1]["content"].endswith(question))
         self.assertEqual(memory.get_messages(cid)[-2]["content"], question)
 
+    def test_explicit_remember_command_saves_memory(self):
+        response = self.client.post(
+            "/api",
+            json={"action": "chat", "message": "Запомни: я изучаю Python"},
+            headers=self.headers,
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("Сохранила", response.get_json()["reply"])
+
+        listed = self.client.post(
+            "/api", json={"action": "memory_list"}, headers=self.headers
+        )
+        self.assertEqual(listed.status_code, 200)
+        self.assertEqual(len(listed.get_json()["memories"]), 1)
+        self.assertEqual(
+            listed.get_json()["memories"][0]["content"],
+            "я изучаю Python",
+        )
+
+    @patch("nexora.web.ask_ollama", return_value="Помню.")
+    def test_long_term_memory_is_retrieved_in_another_conversation(self, mock_ollama):
+        from nexora.database import Database
+        from nexora.memory import MemoryStore
+
+        memory = MemoryStore(Database(self.database_file))
+        memory.save_memory("Пользователь изучает Python и пишет на Flask", "profile")
+        response = self.client.post(
+            "/api",
+            json={"action": "chat", "message": "Что я изучаю?"},
+            headers=self.headers,
+        )
+        self.assertEqual(response.status_code, 200)
+        context = mock_ollama.call_args.args[0]
+        self.assertIn("Пользователь изучает Python и пишет на Flask",
+                      context[-1]["content"])
+
+    def test_memory_delete_requires_existing_id(self):
+        response = self.client.post(
+            "/api",
+            json={"action": "memory_delete", "memory_id": "missing"},
+            headers=self.headers,
+        )
+        self.assertEqual(response.status_code, 404)
+
 
 if __name__ == "__main__":
     unittest.main()
