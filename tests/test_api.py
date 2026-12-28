@@ -156,6 +156,29 @@ class ApiTests(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 404)
 
+    @patch("nexora.web.ask_ollama", return_value="Ответ")
+    def test_chat_recalls_older_matching_message(self, mock_ollama):
+        from nexora.database import Database
+        from nexora.memory import MemoryStore
+
+        memory = MemoryStore(Database(self.database_file))
+        cid = memory.create_conversation()["id"]
+        memory.add_message(cid, "user", "Мой проект называется Альтаир")
+        for _ in range(20):
+            memory.add_message(cid, "assistant", "Другая тема")
+        question = "Расскажи про Альтаир"
+        response = self.client.post(
+            "/api",
+            json={"action": "chat", "message": question,
+                  "conversation_id": cid},
+            headers=self.headers,
+        )
+        self.assertEqual(response.status_code, 200)
+        context = mock_ollama.call_args.args[0]
+        self.assertIn("Мой проект называется Альтаир", context[-1]["content"])
+        self.assertTrue(context[-1]["content"].endswith(question))
+        self.assertEqual(memory.get_messages(cid)[-2]["content"], question)
+
 
 if __name__ == "__main__":
     unittest.main()
