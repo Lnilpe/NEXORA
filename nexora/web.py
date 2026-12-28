@@ -33,6 +33,7 @@ small{color:#aab} .actions{display:flex;flex-wrap:wrap;gap:8px}
 <button onclick="go('chat')">Отправить</button>
 <button onclick="go('recall')">Поиск по истории</button>
 <button onclick="go('memory_list')">Моя память</button>
+<button onclick="go('memory_update')">Изменить воспоминание</button>
 <button onclick="go('memory_delete')">Удалить воспоминание</button>
 <button onclick="go('status')">Состояние ПК</button>
 <button onclick="if(confirm('Открыть калькулятор на ПК?'))go('calculator')">Калькулятор</button>
@@ -51,9 +52,13 @@ async function go(action){
    action,
    message:document.getElementById('msg').value
   };
-  if(action === 'memory_delete'){
+  if(action === 'memory_delete' || action === 'memory_update'){
    payload.memory_id = prompt('Вставьте ID воспоминания из раздела «Моя память»');
-   if(!payload.memory_id){out.textContent='Удаление отменено.';return;}
+   if(!payload.memory_id){out.textContent='Действие отменено.';return;}
+  }
+  if(action === 'memory_update'){
+   payload.content = prompt('Введите новый текст воспоминания');
+   if(payload.content === null){out.textContent='Изменение отменено.';return;}
   }
 
   if((action === 'chat' || action === 'recall') && conversationId){
@@ -135,6 +140,20 @@ def create_app(settings, access_token, logger):
 
         if action == "memory_list":
             return jsonify(memories=memory.list_memories(limit=100))
+
+
+        if action == "memory_update":
+            memory_id = data.get("memory_id")
+            content = data.get("content")
+            if not isinstance(memory_id, str) or not memory_id.strip():
+                return jsonify(error="Укажите ID воспоминания."), 400
+            try:
+                updated = memory.update_memory(memory_id, content)
+            except ValueError as exc:
+                return jsonify(error=str(exc)), 400
+            if updated is None:
+                return jsonify(error="Воспоминание не найдено."), 404
+            return jsonify(reply="Воспоминание обновлено.", memory=updated)
 
         if action == "memory_delete":
             memory_id = data.get("memory_id")
