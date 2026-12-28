@@ -4,5 +4,6 @@
   "model": "qwen2.5:3b",
   "ollama_url": "http://127.0.0.1:11434",
   "ollama_timeout": 120,
-  "max_message_chars": 8000
+  "max_message_chars": 8000,
+  "database_file": "data/nexora.db"
 }
