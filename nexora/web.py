@@ -36,6 +36,8 @@ small{color:#aab} .actions{display:flex;flex-wrap:wrap;gap:8px}
 <button onclick="go('memory_search')">Найти похожие воспоминания</button>
 <button onclick="go('memory_check')">Проверить новый факт перед заменой</button>
 <button onclick="go('memory_update')">Изменить воспоминание</button>
+<button onclick="go('memory_revisions')">История изменений</button>
+<button onclick="go('memory_restore')">Восстановить версию</button>
 <button onclick="go('memory_delete')">Удалить воспоминание</button>
 <button onclick="go('status')">Состояние ПК</button>
 <button onclick="if(confirm('Открыть калькулятор на ПК?'))go('calculator')">Калькулятор</button>
@@ -80,13 +82,20 @@ async function go(action){
    out.textContent=update.ok?'Воспоминание обновлено после вашего подтверждения.':(updated.error||'Не удалось обновить воспоминание.');
    return;
   }
-  if(action === 'memory_delete' || action === 'memory_update'){
+  if(['memory_delete','memory_update','memory_revisions','memory_restore'].includes(action)){
    payload.memory_id = prompt('Вставьте ID воспоминания из раздела «Моя память»');
    if(!payload.memory_id){out.textContent='Действие отменено.';return;}
   }
   if(action === 'memory_update'){
    payload.content = prompt('Введите новый текст воспоминания');
    if(payload.content === null){out.textContent='Изменение отменено.';return;}
+  }
+  if(action === 'memory_restore'){
+   payload.revision_id = prompt('Вставьте ID версии из истории изменений');
+   if(!payload.revision_id){out.textContent='Восстановление отменено.';return;}
+   if(!confirm('Восстановить выбранную версию? Текущая версия тоже останется в истории.')){
+    out.textContent='Восстановление отменено.';return;
+   }
   }
 
   if((action === 'chat' || action === 'recall') && conversationId){
@@ -110,6 +119,8 @@ async function go(action){
 
   if(action === 'memory_search' && data.matches){
    out.textContent = data.matches.length ? data.matches.map((item, index) => (index+1)+'. ['+item.category+'] '+item.content+'\nID: '+item.id).join('\n\n') : 'Похожих воспоминаний не найдено. Ничего не изменено.';
+  }else if(action === 'memory_revisions' && data.revisions){
+   out.textContent = data.revisions.length ? data.revisions.map((item,index)=>(index+1)+'. ['+item.category+'] '+item.content+'\nВерсия ID: '+item.id+'\nИзменена: '+item.changed_at).join('\n\n') : 'История пока пуста: воспоминание ещё не редактировали.';
   }else if(action === 'memory_list' && data.memories){
    out.textContent = data.memories.length ? data.memories.map((item, index) => (index+1)+'. ['+item.category+'] '+item.content+'\nID: '+item.id).join('\n\n') : 'Долговременная память пока пуста.';
   }else{
@@ -212,6 +223,29 @@ def create_app(settings, access_token, logger):
             if updated is None:
                 return jsonify(error="Воспоминание не найдено."), 404
             return jsonify(reply="Воспоминание обновлено.", memory=updated)
+
+        if action == "memory_revisions":
+            memory_id = data.get("memory_id")
+            if not isinstance(memory_id, str) or not memory_id.strip():
+                return jsonify(error="Укажите ID воспоминания."), 400
+            revisions = memory.list_memory_revisions(memory_id, limit=50)
+            if revisions is None:
+                return jsonify(error="Воспоминание не найдено."), 404
+            return jsonify(revisions=revisions)
+
+        if action == "memory_restore":
+            memory_id = data.get("memory_id")
+            revision_id = data.get("revision_id")
+            if not isinstance(memory_id, str) or not memory_id.strip():
+                return jsonify(error="Укажите ID воспоминания."), 400
+            if not isinstance(revision_id, str) or not revision_id.strip():
+                return jsonify(error="Укажите ID версии."), 400
+            restored = memory.restore_memory_revision(memory_id, revision_id)
+            if restored is None:
+                return jsonify(error="Воспоминание не найдено."), 404
+            if restored is False:
+                return jsonify(error="Версия не найдена для этого воспоминания."), 404
+            return jsonify(reply="Предыдущая версия восстановлена.", memory=restored)
 
         if action == "memory_delete":
             memory_id = data.get("memory_id")
