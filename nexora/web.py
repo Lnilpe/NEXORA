@@ -6,6 +6,7 @@ from flask import Flask, jsonify, render_template_string, request
 from nexora.assistant import AssistantError, ask_ollama
 from nexora.database import Database
 from nexora.memory import MemoryStore
+from nexora.recall import search_history
 from nexora.system_tools import get_system_status, launch_calculator
 
 PAGE = """<!doctype html>
@@ -30,6 +31,7 @@ small{color:#aab} .actions{display:flex;flex-wrap:wrap;gap:8px}
 <textarea id="msg" maxlength="8000" placeholder="Напиши сообщение"></textarea>
 <div class="actions">
 <button onclick="go('chat')">Отправить</button>
+<button onclick="go('recall')">Поиск по истории</button>
 <button onclick="go('status')">Состояние ПК</button>
 <button onclick="if(confirm('Открыть калькулятор на ПК?'))go('calculator')">Калькулятор</button>
 </div>
@@ -48,7 +50,7 @@ async function go(action){
    message:document.getElementById('msg').value
   };
 
-  if(action === 'chat' && conversationId){
+  if((action === 'chat' || action === 'recall') && conversationId){
    payload.conversation_id = conversationId;
   }
 
@@ -119,6 +121,29 @@ def create_app(settings, access_token, logger):
             except OSError:
                 logger.exception("Could not launch calculator")
                 return jsonify(error="Не удалось запустить калькулятор."), 500
+
+        if action == "recall":
+            query = data.get("message", "")
+            conversation_id = data.get("conversation_id")
+            if not isinstance(query, str) or not query.strip():
+                return jsonify(error="Введите поисковый запрос."), 400
+            if len(query) > settings["max_message_chars"]:
+                return jsonify(error="Запрос слишком длинный."), 413
+            if not isinstance(conversation_id, str) or not conversation_id.strip():
+                return jsonify(error="Сначала откройте разговор."), 400
+            conversation = memory.get_conversation(conversation_id)
+            if conversation is None:
+                return jsonify(error="Разговор не найден."), 404
+            if conversation["archived"]:
+                return jsonify(error="Этот разговор архивирован."), 400
+            history = memory.get_messages(conversation_id, limit=500)
+            matches = search_history(history, query)
+            reply = "\n\n".join(
+                ("Вы: " if item["role"] == "user" else "NEXORA: ")
+                + item["content"]
+                for item in matches
+            ) or "Совпадений в доступной истории не найдено."
+            return jsonify(reply=reply, matches=matches)
 
         if action == "chat":
             message = data.get("message", "")
