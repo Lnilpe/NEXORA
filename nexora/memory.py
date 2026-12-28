@@ -229,6 +229,42 @@ class MemoryStore:
             ).fetchall()
         return [dict(row) for row in rows]
 
+
+    def update_memory(self, memory_id, content, category=None):
+        """Update an existing long-term memory without creating a duplicate."""
+        if not isinstance(memory_id, str) or not memory_id.strip():
+            raise ValueError("Некорректный ID воспоминания.")
+        if not isinstance(content, str) or not content.strip():
+            raise ValueError("Содержание воспоминания не может быть пустым.")
+        if len(content.strip()) > 2000:
+            raise ValueError("Воспоминание слишком длинное (максимум 2000 символов).")
+        if category is not None and (
+            not isinstance(category, str)
+            or not category.strip()
+            or len(category.strip()) > 40
+        ):
+            raise ValueError("Некорректная категория воспоминания.")
+
+        with self.database.connection() as conn:
+            if category is None:
+                cursor = conn.execute(
+                    "UPDATE memories SET content = ?, updated_at = ? WHERE id = ?",
+                    (content.strip(), utc_now(), memory_id),
+                )
+            else:
+                cursor = conn.execute(
+                    """UPDATE memories
+                       SET content = ?, category = ?, updated_at = ?
+                       WHERE id = ?""",
+                    (content.strip(), category.strip().casefold(), utc_now(), memory_id),
+                )
+            if cursor.rowcount == 0:
+                return None
+            row = conn.execute(
+                "SELECT * FROM memories WHERE id = ?", (memory_id,)
+            ).fetchone()
+        return dict(row)
+
     def delete_memory(self, memory_id):
         """Delete one saved memory by its ID."""
         if not isinstance(memory_id, str) or not memory_id.strip():
